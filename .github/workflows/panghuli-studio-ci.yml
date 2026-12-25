@@ -30,7 +30,7 @@ jobs:
           assert "\nname: excalidraw-diagram\n" in skill_md, "SKILL.md missing name: excalidraw-diagram"
           assert "\ndescription:" in skill_md, "SKILL.md missing description"
           html = Path("references/render_template.html").read_text(encoding="utf-8")
-          assert "getBBox" in html, "render_template.html missing DOM geometry lint"
+          assert "auditRenderedSvg" in html and "getBoundingClientRect" in html, "render_template.html missing DOM geometry lint"
           for req in [
               "references/color-palette.md",
               "references/element-templates.md",
