@@ -1,0 +1,121 @@
+name: panghuli-studio upstream watch
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "要对比的上游分支（默认 main）"
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+
+env:
+  UPSTREAM_REPO: coleam00/excalidraw-diagram-skill
+  MIRROR_BRANCH: main
+  WORKFLOW_PREFIX: "panghuli-studio-"
+  LABEL: upstream-update
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+      - name: Sync mirror and compare with dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          UPSTREAM_BRANCH="${INPUT_BRANCH:-main}"
+          up="upstream/${UPSTREAM_BRANCH}"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --quiet --no-tags upstream "+refs/heads/${UPSTREAM_BRANCH}:refs/remotes/${up}"
+          git fetch --quiet origin "+refs/heads/${MIRROR_BRANCH}:refs/remotes/origin/${MIRROR_BRANCH}"
+          gh label create "$LABEL" --color 0E8A16 --description "Upstream has changes not in dev" --force >/dev/null
+
+          if [ -z "$INPUT_BRANCH" ]; then
+            if ! git merge-base --is-ancestor "origin/${MIRROR_BRANCH}" "$up"; then
+              echo "::error::origin/${MIRROR_BRANCH} has commits ${up} lacks; not syncing"
+              exit 1
+            fi
+            if [ "$(git rev-parse "origin/${MIRROR_BRANCH}")" != "$(git rev-parse "$up")" ]; then
+              git push origin "refs/remotes/${up}:refs/heads/${MIRROR_BRANCH}"
+            fi
+          fi
+
+          head=$(git rev-parse "$up")
+          count=$(git rev-list --count "HEAD..${up}")
+          if [ "$count" -eq 0 ]; then
+            echo "dev already contains ${up} (${head})"
+            exit 0
+          fi
+          existing=$(gh issue list --state open --label "$LABEL" --json number,body --jq '.[0] // empty')
+          if [ -n "$existing" ] && grep -q "upstream-head: ${head}" <<<"$existing"; then
+            echo "issue already describes ${head}"
+            exit 0
+          fi
+
+          base=$(git merge-base HEAD "$up")
+          git -c user.name=ci -c user.email=ci@localhost merge --no-commit --no-ff "$up" >/dev/null 2>&1 || true
+          conflicts=$(git diff --name-only --diff-filter=U)
+          git merge --abort >/dev/null 2>&1 || git reset --hard --quiet HEAD
+
+          our_commits=$(git log --no-merges --format='- `%h` %s' "${up}..HEAD")
+          overlap=$(comm -12 \
+            <(git diff --name-only "${base}..HEAD" | sort) \
+            <(git diff --name-only "${base}..${up}" | sort) || true)
+
+          known=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows" --paginate --jq '.workflows[].path' 2>/dev/null || true)
+          new_workflows=$(git ls-tree --name-only "$up" .github/workflows/ 2>/dev/null \
+            | grep -v "/${WORKFLOW_PREFIX}" | grep -vxF "$known" || true)
+
+          list() { if [ -n "$1" ]; then sed 's/^/- `/; s/$/`/' <<<"$1"; else echo "无"; fi; }
+          {
+            echo "上游 \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` 有 **${count}** 个提交还没进 \`dev\`。"
+            echo
+            echo "- 上游最新：[\`${head:0:9}\`](https://github.com/${UPSTREAM_REPO}/commit/${head})"
+            echo "- 完整对比：https://github.com/${UPSTREAM_REPO}/compare/${base}...${head}"
+            echo "- 改动规模：$(git diff --shortstat "${base}..${up}")"
+            echo
+            echo "## 合并预检"
+            echo
+            if [ -n "$conflicts" ]; then echo "试合并**有冲突**："; echo; list "$conflicts"; else echo "试合并无冲突。"; fi
+            echo
+            echo "上游也改了我们改过的文件（对照补丁清单逐条核对）："
+            echo
+            list "$overlap"
+            if [ -n "$new_workflows" ]; then
+              echo
+              echo "上游新增了工作流，合入 \`dev\` 前先在 Actions 设置里禁用："
+              echo
+              list "$new_workflows"
+            fi
+            echo
+            echo "## 我们在 dev 上独有的提交"
+            echo
+            if [ -n "$our_commits" ]; then echo "$our_commits"; else echo "无"; fi
+            echo
+            echo "## 上游新提交"
+            echo
+            git log --no-merges --date=short \
+              --format="- [\`%h\`](https://github.com/${UPSTREAM_REPO}/commit/%H) %s（%an，%ad）" \
+              "HEAD..${up}" | head -150
+            echo
+            echo "<!-- upstream-head: ${head} -->"
+          } > body.md
+
+          title="上游更新：领先 dev ${count} 个提交（${head:0:9}）"
+          if [ -n "$existing" ]; then
+            gh issue edit "$(jq -r .number <<<"$existing")" --title "$title" --body-file body.md
+          else
+            gh issue create --label "$LABEL" --title "$title" --body-file body.md
+          fi

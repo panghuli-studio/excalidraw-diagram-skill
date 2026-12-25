@@ -4,7 +4,11 @@
   <meta charset="utf-8" />
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { background: #ffffff; overflow: hidden; }
+    body {
+      background: transparent;
+      overflow: hidden;
+      font-family: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
     #root { display: inline-block; }
     #root svg { display: block; }
   </style>
@@ -12,46 +16,392 @@
 <body>
   <div id="root"></div>
 
-  <script type="module">
-    import { exportToSvg } from "https://esm.sh/@excalidraw/excalidraw?bundle";
+  <script>
+    const FONT_SANS = '"PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif';
+    const FONT_MONO = '"JetBrains Mono", Cascadia, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace';
+    const FONT_HAND = 'Virgil, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", cursive, sans-serif';
 
-    window.renderDiagram = async function(jsonData) {
+    window.renderDiagram = async function(payload) {
       try {
-        const data = typeof jsonData === "string" ? JSON.parse(jsonData) : jsonData;
-        const elements = data.elements || [];
+        const data = payload.data || payload;
+        const opts = payload.options || {};
+        const rawElements = (data.elements || []).filter((e) => !e.isDeleted);
         const appState = data.appState || {};
         const files = data.files || {};
 
-        // Force white background in appState
-        appState.viewBackgroundColor = appState.viewBackgroundColor || "#ffffff";
-        appState.exportWithDarkMode = false;
+        const bgColor = opts.cardBg || appState.viewBackgroundColor || "#ffffff";
+        const padding = typeof opts.exportPadding === "number" ? opts.exportPadding : 28;
 
-        const svg = await exportToSvg({
-          elements: elements,
+        const restored = window.ExcalidrawBundle.restoreElements(rawElements, null);
+        const svg = await window.ExcalidrawBundle.exportToSvg({
+          elements: restored,
           appState: {
             ...appState,
+            viewBackgroundColor: bgColor,
             exportBackground: true,
+            exportWithDarkMode: false,
+            exportScale: 1,
           },
           files: files,
+          exportPadding: padding,
         });
 
-        // Clear any previous render
+        // Normalize SVG width/height to 1:1 viewBox logical units (Playwright device_scale_factor handles Retina 2x).
+        const vbAttr = (svg.getAttribute("viewBox") || "").trim().split(/[\s,]+/).map(Number);
+        const svgW = vbAttr.length === 4 && vbAttr[2] > 0 ? vbAttr[2] : parseFloat(svg.getAttribute("width") || "0");
+        const svgH = vbAttr.length === 4 && vbAttr[3] > 0 ? vbAttr[3] : parseFloat(svg.getAttribute("height") || "0");
+        if (svgW > 0 && svgH > 0) {
+          svg.setAttribute("width", String(svgW));
+          svg.setAttribute("height", String(svgH));
+        }
+
+        // Remove external @font-face network imports so SVG renders deterministically offline and on GitHub/Hugo.
+        for (const styleEl of Array.from(svg.querySelectorAll("defs style, style"))) {
+          if ((styleEl.textContent || "").includes("@font-face")) {
+            styleEl.remove();
+          }
+        }
+
+        // Map Excalidraw fontFamily (1: Virgil, 2: Helvetica/Sans, 3: Cascadia/Mono) to CJK-aware stacks.
+        for (const textNode of Array.from(svg.querySelectorAll("text"))) {
+          const ff = (textNode.getAttribute("font-family") || "").toLowerCase();
+          if (ff.includes("cascadia") || ff.includes("mono") || ff.includes("code")) {
+            textNode.setAttribute("font-family", FONT_MONO);
+          } else if (ff.includes("virgil")) {
+            textNode.setAttribute("font-family", FONT_HAND);
+          } else {
+            textNode.setAttribute("font-family", FONT_SANS);
+          }
+        }
+
+        // Style outer background rect as a clean rounded card when requested by preset.
+        if (opts.cardFrame && svgW > 0 && svgH > 0) {
+          const firstRect = svg.querySelector(":scope > rect");
+          if (firstRect) {
+            firstRect.setAttribute("x", "1");
+            firstRect.setAttribute("y", "1");
+            firstRect.setAttribute("width", String(Math.max(0, svgW - 2)));
+            firstRect.setAttribute("height", String(Math.max(0, svgH - 2)));
+            firstRect.setAttribute("rx", String(opts.cardRadius || 14));
+            firstRect.setAttribute("fill", bgColor);
+            firstRect.setAttribute("stroke", opts.cardBorder || "#e1e1e3");
+            firstRect.setAttribute("stroke-width", "1.5");
+          }
+        }
+
         const root = document.getElementById("root");
         root.innerHTML = "";
         root.appendChild(svg);
 
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+        const audit = auditRenderedSvg(svg, restored, svgW, svgH);
+
+        // If preset specifies a target display width (e.g. 700px blog column), emit display width/height attributes on exported SVG while keeping 1:1 viewBox.
+        let exportedSvgMarkup = svg.outerHTML;
+        if (opts.svgDisplayWidth && svgW > opts.svgDisplayWidth) {
+          const clone = svg.cloneNode(true);
+          const dispW = Number(opts.svgDisplayWidth);
+          const dispH = Math.round((svgH * dispW) / svgW);
+          clone.setAttribute("width", String(dispW));
+          clone.setAttribute("height", String(dispH));
+          exportedSvgMarkup = clone.outerHTML;
+        }
+
         window.__renderComplete = true;
         window.__renderError = null;
-        return { success: true, width: svg.getAttribute("width"), height: svg.getAttribute("height") };
+        return {
+          success: true,
+          width: svgW,
+          height: svgH,
+          svgMarkup: exportedSvgMarkup,
+          audit: audit,
+        };
       } catch (err) {
         window.__renderComplete = true;
         window.__renderError = err.message;
-        return { success: false, error: err.message };
+        return { success: false, error: err.stack || err.message };
       }
     };
 
-    // Signal that the module is loaded and ready
-    window.__moduleReady = true;
+    function normText(s) {
+      return (s || "").replace(/\s+/g, "");
+    }
+
+    function auditRenderedSvg(svg, elements, svgW, svgH) {
+      const svgRect = svg.getBoundingClientRect();
+      const toRelBox = (domEl) => {
+        const r = domEl.getBoundingClientRect();
+        return {
+          left: r.left - svgRect.left,
+          top: r.top - svgRect.top,
+          right: r.right - svgRect.left,
+          bottom: r.bottom - svgRect.top,
+          width: r.width,
+          height: r.height,
+        };
+      };
+
+      const jsonTexts = elements.filter((e) => e.type === "text" && normText(e.text).length > 0);
+      const domTextGroups = [];
+      // Excalidraw wraps each text element inside a <g transform="translate(...)"> containing one or more <text> lines.
+      for (const g of Array.from(svg.querySelectorAll("g"))) {
+        const directTexts = Array.from(g.querySelectorAll(":scope > text"));
+        if (directTexts.length === 0) continue;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        let combined = "";
+        for (const t of directTexts) {
+          const b = toRelBox(t);
+          if (b.width <= 0 || b.height <= 0) continue;
+          left = Math.min(left, b.left);
+          top = Math.min(top, b.top);
+          right = Math.max(right, b.right);
+          bottom = Math.max(bottom, b.bottom);
+          combined += (t.textContent || "");
+        }
+        if (left < Infinity && normText(combined).length > 0) {
+          domTextGroups.push({
+            norm: normText(combined),
+            raw: combined.trim(),
+            box: { left, top, right, bottom, width: right - left, height: bottom - top },
+            nodes: directTexts,
+          });
+        }
+      }
+
+      // Match JSON text elements to DOM text groups in order by normalized text.
+      const used = new Set();
+      const matchedTexts = [];
+      const shiftsX = [];
+      const shiftsY = [];
+      for (const jt of jsonTexts) {
+        const target = normText(jt.text);
+        let bestIdx = -1;
+        for (let i = 0; i < domTextGroups.length; i++) {
+          if (used.has(i)) continue;
+          if (domTextGroups[i].norm === target) {
+            bestIdx = i;
+            break;
+          }
+        }
+        if (bestIdx >= 0) {
+          used.add(bestIdx);
+          const dg = domTextGroups[bestIdx];
+          matchedTexts.push({ json: jt, box: dg.box, nodes: dg.nodes });
+          if (!jt.containerId) {
+            shiftsX.push(dg.box.left - jt.x);
+            shiftsY.push(dg.box.top - jt.y);
+          }
+        }
+      }
+
+      // Compute median scene-to-SVG coordinate shift (exact within ~1px).
+      const median = (arr) => {
+        if (!arr.length) return 0;
+        const s = [...arr].sort((a, b) => a - b);
+        return s[Math.floor(s.length / 2)];
+      };
+      let shiftX = median(shiftsX);
+      let shiftY = median(shiftsY);
+      if (!shiftsX.length && matchedTexts.length) {
+        shiftX = matchedTexts[0].box.left - matchedTexts[0].json.x;
+        shiftY = matchedTexts[0].box.top - matchedTexts[0].json.y;
+      }
+
+      const shapesById = new Map();
+      const filledCards = [];
+      for (const el of elements) {
+        if (el.type === "rectangle" || el.type === "ellipse" || el.type === "diamond") {
+          const sb = {
+            id: el.id,
+            type: el.type,
+            bg: el.backgroundColor || "transparent",
+            left: el.x + shiftX,
+            top: el.y + shiftY,
+            right: el.x + el.width + shiftX,
+            bottom: el.y + el.height + shiftY,
+            width: el.width,
+            height: el.height,
+          };
+          shapesById.set(el.id, sb);
+          if (sb.bg !== "transparent" && sb.width >= 40 && sb.height >= 36) {
+            filledCards.push(sb);
+          }
+        }
+      }
+
+      const issues = [];
+
+      // 1. Container & Card Overflow check
+      for (const mt of matchedTexts) {
+        const tb = mt.box;
+        const jt = mt.json;
+        let container = jt.containerId ? shapesById.get(jt.containerId) : null;
+        if (!container) {
+          const cx = (tb.left + tb.right) / 2;
+          const cy = (tb.top + tb.bottom) / 2;
+          // If floating text's origin/anchor sits inside a filled card (e.g. dark #1e293b evidence card), enforce card bounds.
+          const ax = jt.x + shiftX + 6;
+          const ay = jt.y + shiftY + 6;
+          for (const card of filledCards) {
+            if (ax >= card.left && ax <= card.right && ay >= card.top && ay <= card.bottom) {
+              if (cy >= card.top && cy <= card.bottom) {
+                container = card;
+                break;
+              }
+            }
+          }
+        }
+        if (container) {
+          const tol = 3.0;
+          const overL = Math.max(0, container.left - tol - tb.left);
+          const overR = Math.max(0, tb.right - (container.right + tol));
+          const overT = Math.max(0, container.top - tol - tb.top);
+          const overB = Math.max(0, tb.bottom - (container.bottom + tol));
+          if (overL > 0 || overR > 0 || overT > 0 || overB > 0) {
+            issues.push({
+              code: "TEXT_OVERFLOW",
+              severity: "error",
+              elementId: jt.id,
+              containerId: container.id,
+              message: `Text '${jt.id}' overflows container '${container.id}' (L:${overL.toFixed(1)}px R:${overR.toFixed(1)}px T:${overT.toFixed(1)}px B:${overB.toFixed(1)}px)`,
+            });
+          } else if (container.type === "diamond") {
+            const cx = (container.left + container.right) / 2;
+            const cy = (container.top + container.bottom) / 2;
+            const rx = container.width / 2;
+            const ry = container.height / 2;
+            const corners = [
+              [tb.left + 3, tb.top + 3],
+              [tb.right - 3, tb.top + 3],
+              [tb.left + 3, tb.bottom - 3],
+              [tb.right - 3, tb.bottom - 3],
+            ];
+            for (const [px, py] of corners) {
+              const d = Math.abs(px - cx) / rx + Math.abs(py - cy) / ry;
+              if (d > 1.08) {
+                issues.push({
+                  code: "TEXT_OVERFLOW",
+                  severity: "error",
+                  elementId: jt.id,
+                  containerId: container.id,
+                  message: `Text '${jt.id}' corners clip diamond '${container.id}' edge (ratio=${d.toFixed(2)} > 1.00); widen diamond or shorten text`,
+                });
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      // 2. Text-to-Text overlap check
+      for (let i = 0; i < matchedTexts.length; i++) {
+        for (let j = i + 1; j < matchedTexts.length; j++) {
+          const a = matchedTexts[i];
+          const b = matchedTexts[j];
+          const ix = Math.min(a.box.right - 2, b.box.right - 2) - Math.max(a.box.left + 2, b.box.left + 2);
+          const iy = Math.min(a.box.bottom - 2, b.box.bottom - 2) - Math.max(a.box.top + 2, b.box.top + 2);
+          if (ix > 2.5 && iy > 2.5) {
+            issues.push({
+              code: "TEXT_OVERLAP",
+              severity: "error",
+              elementId: a.json.id,
+              otherId: b.json.id,
+              message: `Text '${a.json.id}' overlaps text '${b.json.id}' by ${ix.toFixed(1)}x${iy.toFixed(1)}px`,
+            });
+          }
+        }
+      }
+
+      // 3. Line/Arrow crossing through text reading box check
+      // Only test pure unfilled strokes (arrows, lines, dividers), ignoring shape border paths of the text's own container.
+      const textReadingBoxes = matchedTexts.map((mt) => ({
+        id: mt.json.id,
+        containerId: mt.json.containerId,
+        left: mt.box.left + 2.5,
+        top: mt.box.top + 2.5,
+        right: mt.box.right - 2.5,
+        bottom: mt.box.bottom - 2.5,
+      })).filter((b) => b.right > b.left && b.bottom > b.top);
+
+      // Identify shape perimeter paths (both filled and transparent-fill container boxes) to exclude from arrow/divider stroke sampling.
+      const allShapes = Array.from(shapesById.values());
+      const shapeGroups = new Set();
+      for (const g of Array.from(svg.querySelectorAll(":scope > g"))) {
+        const hasText = g.querySelector("text") !== null;
+        const paths = Array.from(g.querySelectorAll("path, rect, ellipse, polygon"));
+        const hasNonNoneFill = paths.some((p) => {
+          const f = (p.getAttribute("fill") || "").trim().toLowerCase();
+          return f !== "" && f !== "none" && f !== "transparent";
+        });
+        let matchesShapeBounds = false;
+        if (!hasText && !hasNonNoneFill && paths.length > 0) {
+          const gb = toRelBox(g);
+          matchesShapeBounds = allShapes.some((sb) =>
+            Math.abs(gb.left - sb.left) <= 8 &&
+            Math.abs(gb.top - sb.top) <= 8 &&
+            Math.abs(gb.right - sb.right) <= 8 &&
+            Math.abs(gb.bottom - sb.bottom) <= 8
+          );
+        }
+        if (hasText || hasNonNoneFill || matchesShapeBounds) {
+          shapeGroups.add(g);
+        }
+      }
+
+      const pt = svg.createSVGPoint();
+      const crossedPairs = new Set();
+      for (const geom of Array.from(svg.querySelectorAll("path, line"))) {
+        if (geom.closest("defs") || geom.closest("marker")) continue;
+        const topG = geom.closest("svg > g");
+        if (topG && shapeGroups.has(topG)) continue;
+        const fillAttr = (geom.getAttribute("fill") || "").trim().toLowerCase();
+        if (fillAttr && fillAttr !== "none" && fillAttr !== "transparent") continue;
+        if (typeof geom.getTotalLength !== "function") continue;
+        let totalLen = 0;
+        try {
+          totalLen = geom.getTotalLength();
+        } catch (_) {
+          continue;
+        }
+        if (totalLen < 4) continue;
+        const ctm = geom.getScreenCTM();
+        if (!ctm) continue;
+        const step = 3.5;
+        for (let d = 0; d <= totalLen; d += step) {
+          const p = geom.getPointAtLength(d);
+          pt.x = p.x;
+          pt.y = p.y;
+          const sp = pt.matrixTransform(ctm);
+          const rx = sp.x - svgRect.left;
+          const ry = sp.y - svgRect.top;
+          for (const tb of textReadingBoxes) {
+            if (rx >= tb.left && rx <= tb.right && ry >= tb.top && ry <= tb.bottom) {
+              if (!crossedPairs.has(tb.id)) {
+                crossedPairs.add(tb.id);
+                issues.push({
+                  code: "LINE_CROSSES_TEXT",
+                  severity: "error",
+                  elementId: tb.id,
+                  message: `A line or arrow stroke passes directly through text '${tb.id}' near (${rx.toFixed(0)}, ${ry.toFixed(0)}); move label or break divider`,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        svgWidth: svgW,
+        svgHeight: svgH,
+        matchedTextCount: matchedTexts.length,
+        totalJsonTextCount: jsonTexts.length,
+        issues: issues,
+      };
+    }
   </script>
 </body>
 </html>

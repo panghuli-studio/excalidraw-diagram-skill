@@ -1,552 +1,106 @@
 ---
 name: excalidraw-diagram
-description: Create Excalidraw diagram JSON files that make visual arguments. Use when the user wants to visualize workflows, architectures, or concepts.
+description: 使用 Excalidraw 绘制兼具视觉论证与代码/JSON 证据的配图（.excalidraw 源文件 + 高清 PNG/SVG 导出 + 浏览器几何自动质检）。当用户说画架构图、画流程图、Excalidraw、重绘 README 的图、画系统拓扑图、画概念对比图、画生活类比图、画事件风暴图、画排障时间轴、做客户需求流程草图或做竖版科普配图时使用。
 ---
 
-# Excalidraw Diagram Creator
+# Excalidraw 多题材视觉论证绘图（Excalidraw Diagram）
 
-Generate `.excalidraw` JSON files that **argue visually**, not just display information.
+> **类型**：能力技能。
+>
+> **不归这里**：技术博客的体裁结构、段落节奏与配图取舍判据走 `blog-writing`；代码仓库的文档同步、禁用套话与演进历史去处走 `doc-style`；九层架构拆分与 ADR 十段结构走 `arch-doc`；超过 6 条消息的严格协议时序表或大型类继承图优先用 PlantUML。
 
-**Setup:** If the user asks you to set up this skill (renderer, dependencies, etc.), see `README.md` for instructions.
+## 核心原则：图用来论证，不是把文字塞进方框
 
-## Customization
+一张合格的图必须同时通过两项检验：
 
-**All colors and brand-specific styles live in one file:** `references/color-palette.md`. Read it before generating any diagram and use it as the single source of truth for all color choices — shape fills, strokes, text colors, evidence artifact backgrounds, everything.
+1. **同构检验（Isomorphism Test）**：遮住图里全部文字，光看几何形状、疏密与连线拓扑，读者依然能看出这是“一对多扇出”“多路汇聚”“左右好坏对照”“主路与异常分支”还是“协议隔离边界”。把 5 段文字塞进 5 个一模一样的圆角矩形排成一行，属于必须重画或删掉的废图。
+2. **教学与证据检验（Education & Evidence Test）**：技术架构与排障图必须展示**真实长相**——真实接口路径（`POST /v1/tasks`）、真实事件或字段名（`waiting_input`、`Idempotency-Key`）、真实报错切口或 JSON 载荷摘要，禁止只写抽象占位词（`Frontend -> Protocol -> Backend`）。
 
-To make this skill produce diagrams in your own brand style, edit `color-palette.md`. Everything else in this file is universal design methodology and Excalidraw best practices.
-
----
-
-## Core Philosophy
-
-**Diagrams should ARGUE, not DISPLAY.**
-
-A diagram isn't formatted text. It's a visual argument that shows relationships, causality, and flow that words alone can't express. The shape should BE the meaning.
-
-**The Isomorphism Test**: If you removed all text, would the structure alone communicate the concept? If not, redesign.
-
-**The Education Test**: Could someone learn something concrete from this diagram, or does it just label boxes? A good diagram teaches—it shows actual formats, real event names, concrete examples.
+**少用容器框**：默认用**自由悬浮文字 + 结构线条**（时间轴脊柱、树状分叉线、汇聚母线）建立层级，只在表示独立实体、决策分流、起止状态或深色代码证据卡时才加几何外框。全图装在几何框里的文字元素占比控制在 **30% 以内**。
 
 ---
 
-## Depth Assessment (Do This First)
+## 第一步：按载体与题材选定预设（`--preset`）
 
-Before designing, determine what level of detail this diagram needs:
+动手写任何坐标之前，先按目标载体选定预设档位。不同载体的画布宽度、手机端字号下限、色板和笔触完全不同（各题材的完整排版母版见 `references/genre-playbooks.md`，色板色值见 `references/color-palette.md`）：
 
-### Simple/Conceptual Diagrams
-Use abstract shapes when:
-- Explaining a mental model or philosophy
-- The audience doesn't need technical specifics
-- The concept IS the abstraction (e.g., "separation of concerns")
-
-### Comprehensive/Technical Diagrams
-Use concrete examples when:
-- Diagramming a real system, protocol, or architecture
-- The diagram will be used to teach or explain (e.g., YouTube video)
-- The audience needs to understand what things actually look like
-- You're showing how multiple technologies integrate
-
-**For technical diagrams, you MUST include evidence artifacts** (see below).
+| `--preset` | 适用题材与载体 | 画布宽度预算 | 高宽比上限 | 最小字号 | `roughness` | 绑定色板 | 核心结构限制 |
+|---|---|---|---|---|---|---|---|
+| `blog` | 技术博客流程图、左右心智对照、排障因果时间轴（桌面 `700px` / 手机 `343px` 正文栏） | `860～1000px` | `≤ 0.75` | `18px` | `0` | `editorial-mono-accent` | 单图只讲一件事，主路径节点 `≤ 5`；浅灰圆角底卡 `#f5f5f5` + **唯一橙色 `#eb6c36` 标主路径** |
+| `blog-analogy` | 博客抽象概念的生活类比卡片图（如身份证/工牌类比证书签名链） | `860～1000px` | `≤ 0.75` | `18px` | `1`（微手绘） | `analogy-illustration` | 上排日常物件 ↔ 下排技术概念一一虚线对应；图底必须有一行具体事实写明**类比停在哪里** |
+| `readme` | GitHub `README.md` 首页全景架构图、复杂多组件协议协同图 | `1280～1520px` | `≤ 0.65` | `12px` | `0` | `architecture-semantic` | 三层缩放：顶层步骤脉络轴 + 中层虚线分区与异构拓扑 + 底层 `#1e293b` 真实接口/JSON 证据卡 |
+| `arch` | `docs/01..07` 架构文档（事件风暴轴、C4 L1/L2 数据流、ADR 约束漏斗） | `1000～1360px` | `≤ 0.75` | `13px` | `0` | `architecture-semantic` 或 `editorial-mono-accent` | **消息总线/状态库必须画成独立节点**（禁省成点对点连线）；**未实现部分强制用 `dashed` 虚线** |
+| `topology` | 部署与运维仓（宿主机、LXD 容器、K8s 集群、网段端口与凭据落点） | `1080～1440px` | `≤ 0.75` | `13px` | `0` | `architecture-semantic` | 用 `frame` 或浅色虚线框圈定主机/网段边界，箭头方向严格对应**主动发起网络连接的一方** |
+| `sketch` | 客户需求调研（`client-discovery`）角色泳道草图、报价一期/二期范围边界图 | `1000～1360px` | `≤ 0.80` | `15px` | `1`（白板手绘） | `architecture-semantic` | 按客户岗位分泳道；推测环节挂黄色 `?` 标签供客户纠错；实线框 = 一期交付，虚线框 = 二期/外部 |
+| `social-card` | 小红书 / 手机竖屏技术科普图卡 | `1080px`（高 `1440px`） | `3:4` 竖版 | `24px` | `0` 或 `1` | `architecture-semantic` | 自上而下纵向脊柱或上下反差对比，标题 `36～44px`，单屏不超过 4 个视觉锚点 |
 
 ---
 
-## Research Mandate (For Technical Diagrams)
+## 第二步：概念到视觉结构的同构映射
 
-**Before drawing anything technical, research the actual specifications.**
+每个主要概念按它**实际执行的动作**选几何结构，同一张多模块图里严禁所有区域都摆成同款矩形网格：
 
-If you're diagramming a protocol, API, or framework:
-1. Look up the actual JSON/data formats
-2. Find the real event names, method names, or API endpoints
-3. Understand how the pieces actually connect
-4. Use real terminology, not generic placeholders
+| 概念行为 | 视觉结构（Pattern） | Excalidraw 元素组合 |
+|---|---|---|
+| 一处触发、多路并行分发 | **扇出（Fan-Out）** | 1 个主节点向右侧 2～4 个并行节点发射放射状 `arrow` |
+| 多路产物合并校验或汇总 | **汇聚母线（Collector Bus）** | 各并行节点右侧引出短水平 `line` 汇入一条垂直母线，再由**单根** `arrow` 指向终点 `ellipse`（避免多箭头叠压同一锚点） |
+| 层级目录、注册表、分类树 | **无框树（Line Tree）** | 1 根垂直主干 `line` + 多根水平短横枝 `line` + 右侧自由悬浮 `text`（零外框） |
+| 按时间或阶段推进的脉络 | **时间轴脊柱（Timeline Spine）** | 贯穿水平/垂直 `line` + `12～16px` 语义色圆点 `ellipse` + 悬浮步骤说明 |
+| 请求分流、轻重路由、条件守卫 | **菱形分流（Decision Split）** | `diamond` 节点 + 一条就近短闭环虚线（如日常直答/快速拒绝）+ 一条主干实线 |
+| 直觉误区 vs 真实设计、改造前后 | **左右并置反差（Side-by-Side）** | 左区灰虚线画高耦合旧做法，右区实线 + 主强调色画解耦新做法 |
+| 协议隔离边界、域术语切换点 | **留白通道 + 分段虚线（Protocol Gap）** | 垂直 `dashed` 分隔线在跨界箭头穿过处**主动断开留出空白通道**，避免虚线切穿连线上的中文标签 |
+| 真实请求体、CLI 命令、报错证据 | **深色证据卡（Evidence Card）** | `#1e293b` 圆角矩形 + `#ffffff` 卡片小标题 + `#22c55e` 等宽代码正文 |
 
-Bad: "Protocol" → "Frontend"
-Good: "AG-UI streams events (RUN_STARTED, STATE_DELTA, A2UI_UPDATE)" → "CopilotKit renders via createA2UIMessageRenderer()"
+### 双字体与语义形状规范
 
-**Research makes diagrams accurate AND educational.**
+渲染器按元素的 `fontFamily` 字段自动绑定中英文字体栈，混排时严格分层：
 
----
-
-## Evidence Artifacts
-
-Evidence artifacts are concrete examples that prove your diagram is accurate and help viewers learn. Include them in technical diagrams.
-
-**Types of evidence artifacts** (choose what's relevant to your diagram):
-
-| Artifact Type | When to Use | How to Render |
-|---------------|-------------|---------------|
-| **Code snippets** | APIs, integrations, implementation details | Dark rectangle + syntax-colored text (see color palette for evidence artifact colors) |
-| **Data/JSON examples** | Data formats, schemas, payloads | Dark rectangle + colored text (see color palette) |
-| **Event/step sequences** | Protocols, workflows, lifecycles | Timeline pattern (line + dots + labels) |
-| **UI mockups** | Showing actual output/results | Nested rectangles mimicking real UI |
-| **Real input content** | Showing what goes IN to a system | Rectangle with sample content visible |
-| **API/method names** | Real function calls, endpoints | Use actual names from docs, not placeholders |
-
-**Example**: For a diagram about a streaming protocol, you might show:
-- The actual event names from the spec (not just "Event 1", "Event 2")
-- A code snippet showing how to connect
-- What the streamed data actually looks like
-
-**Example**: For a diagram about a data transformation pipeline:
-- Show sample input data (actual format, not "Input")
-- Show sample output data (actual format, not "Output")
-- Show intermediate states if relevant
-
-The key principle: **show what things actually look like**, not just what they're called.
+- **`fontFamily: 2`（中文无衬线正文栈）**：映射 `PingFang SC, Hiragino Sans GB, Noto Sans CJK SC, sans-serif`。用于总标题、分区标题、节点名称、业务说明和箭头上的中文动作词。
+- **`fontFamily: 3`（代码与协议等宽栈）**：映射 `JetBrains Mono, Cascadia, SFMono-Regular, Noto Sans Mono CJK SC, monospace`。专用于 `#1e293b` 深色证据卡正文、HTTP 路径、CLI 命令、文件名与标识符。
+- **`fontFamily: 1`（手绘白板栈）**：仅在 `sketch` 或 `blog-analogy` 需要纯手绘白板字感时按需选用。
+- **标点纪律**：中文句子内部统一使用全角标点（`（`、`）`、`：`、`？`、`·`），汉字与英文单词/数字之间留一个半角空格；代码证据卡内部使用英文半角标点。
+- **`opacity` 固定为 `100`**：用字号、粗细和语义色区分主次，不用半透明降低可读性。
 
 ---
 
-## Multi-Zoom Architecture
+## 第三步：分节构建 `.excalidraw` JSON（禁止写脚本拼坐标、禁止一次吐整张大图）
 
-Comprehensive diagrams operate at multiple zoom levels simultaneously. Think of it like a map that shows both the country borders AND the street names.
+元素模板与字段定义见 `references/element-templates.md` 与 `references/json-schema.md`。
 
-### Level 1: Summary Flow
-A simplified overview showing the full pipeline or process at a glance. Often placed at the top or bottom of the diagram.
-
-*Example*: `Input → Processing → Output` or `Client → Server → Database`
-
-### Level 2: Section Boundaries
-Labeled regions that group related components. These create visual "rooms" that help viewers understand what belongs together.
-
-*Example*: Grouping by responsibility (Backend / Frontend), by phase (Setup / Execution / Cleanup), or by team (User / System / External)
-
-### Level 3: Detail Inside Sections
-Evidence artifacts, code snippets, and concrete examples within each section. This is where the educational value lives.
-
-*Example*: Inside a "Backend" section, you might show the actual API response format, not just a box labeled "API Response"
-
-**For comprehensive diagrams, aim to include all three levels.** The summary gives context, the sections organize, and the details teach.
-
-### Bad vs Good
-
-| Bad (Displaying) | Good (Arguing) |
-|------------------|----------------|
-| 5 equal boxes with labels | Each concept has a shape that mirrors its behavior |
-| Card grid layout | Visual structure matches conceptual structure |
-| Icons decorating text | Shapes that ARE the meaning |
-| Same container for everything | Distinct visual vocabulary per concept |
-| Everything in a box | Free-floating text with selective containers |
-
-### Simple vs Comprehensive (Know Which You Need)
-
-| Simple Diagram | Comprehensive Diagram |
-|----------------|----------------------|
-| Generic labels: "Input" → "Process" → "Output" | Specific: shows what the input/output actually looks like |
-| Named boxes: "API", "Database", "Client" | Named boxes + examples of actual requests/responses |
-| "Events" or "Messages" label | Timeline with real event/message names from the spec |
-| "UI" or "Dashboard" rectangle | Mockup showing actual UI elements and content |
-| ~30 seconds to explain | ~2-3 minutes of teaching content |
-| Viewer learns the structure | Viewer learns the structure AND the details |
-
-**Simple diagrams** are fine for abstract concepts, quick overviews, or when the audience already knows the details. **Comprehensive diagrams** are needed for technical architectures, tutorials, educational content, or when you want the diagram itself to teach.
+1. **分节写入（Section-by-Section）**：
+   - 中大型图（元素 `> 25` 个）**必须分 2～4 次构建**：先用 `write_file` 创建 JSON 外壳与第 1 节（如顶层脉络 + 左侧入口区），再用 `edit_file` 逐节追加中层与右侧分区。
+   - **禁止写 Python 脚本批量算坐标生成 `.excalidraw`**：手写语义化字符串 ID（如 `"task_hub"`、`"arr_entry_post"`）并在分节时精调间距，后续修几何质检告警时一眼就能定位。
+2. **种子与双端绑定**：
+   - 按分区给 `seed` 分段（如第 1 区 `100xxx`、第 2 区 `200xxx`、第 3 区 `300xxx`）。
+   - 凡是带 `startBinding` / `endBinding` 的 `arrow`，目标形状的 `boundElements` 数组里必须同步登记 `{"id": "<arrow_id>", "type": "arrow"}`；框内居中文字同时设置形状 `boundElements` 与文字 `containerId`。
 
 ---
 
-## Container vs. Free-Floating Text
+## 第四步：渲染、浏览器 `getBBox()` 自动几何质检与视觉闭环（必做）
 
-**Not every piece of text needs a shape around it.** Default to free-floating text. Add containers only when they serve a purpose.
-
-| Use a Container When... | Use Free-Floating Text When... |
-|------------------------|-------------------------------|
-| It's the focal point of a section | It's a label or description |
-| It needs visual grouping with other elements | It's supporting detail or metadata |
-| Arrows need to connect to it | It describes something nearby |
-| The shape itself carries meaning (decision diamond, etc.) | Typography alone creates sufficient hierarchy |
-| It represents a distinct "thing" in the system | It's a section title, subtitle, or annotation |
-
-**Typography as hierarchy**: Use font size, weight, and color to create visual hierarchy without boxes. A 28px title doesn't need a rectangle around it.
-
-**The container test**: For each boxed element, ask "Would this work as free-floating text?" If yes, remove the container.
-
----
-
-## Design Process (Do This BEFORE Generating JSON)
-
-### Step 0: Assess Depth Required
-Before anything else, determine if this needs to be:
-- **Simple/Conceptual**: Abstract shapes, labels, relationships (mental models, philosophies)
-- **Comprehensive/Technical**: Concrete examples, code snippets, real data (systems, architectures, tutorials)
-
-**If comprehensive**: Do research first. Look up actual specs, formats, event names, APIs.
-
-### Step 1: Understand Deeply
-Read the content. For each concept, ask:
-- What does this concept **DO**? (not what IS it)
-- What relationships exist between concepts?
-- What's the core transformation or flow?
-- **What would someone need to SEE to understand this?** (not just read about)
-
-### Step 2: Map Concepts to Patterns
-For each concept, find the visual pattern that mirrors its behavior:
-
-| If the concept... | Use this pattern |
-|-------------------|------------------|
-| Spawns multiple outputs | **Fan-out** (radial arrows from center) |
-| Combines inputs into one | **Convergence** (funnel, arrows merging) |
-| Has hierarchy/nesting | **Tree** (lines + free-floating text) |
-| Is a sequence of steps | **Timeline** (line + dots + free-floating labels) |
-| Loops or improves continuously | **Spiral/Cycle** (arrow returning to start) |
-| Is an abstract state or context | **Cloud** (overlapping ellipses) |
-| Transforms input to output | **Assembly line** (before → process → after) |
-| Compares two things | **Side-by-side** (parallel with contrast) |
-| Separates into phases | **Gap/Break** (visual separation between sections) |
-
-### Step 3: Ensure Variety
-For multi-concept diagrams: **each major concept must use a different visual pattern**. No uniform cards or grids.
-
-### Step 4: Sketch the Flow
-Before JSON, mentally trace how the eye moves through the diagram. There should be a clear visual story.
-
-### Step 5: Generate JSON
-Only now create the Excalidraw elements. **See below for how to handle large diagrams.**
-
-### Step 6: Render & Validate (MANDATORY)
-After generating the JSON, you MUST run the render-view-fix loop until the diagram looks right. This is not optional — see the **Render & Validate** section below for the full process.
-
----
-
-## Large / Comprehensive Diagram Strategy
-
-**For comprehensive or technical diagrams, you MUST build the JSON one section at a time.** Do NOT attempt to generate the entire file in a single pass. This is a hard constraint — Claude Code has a ~32,000 token output limit per response, and a comprehensive diagram easily exceeds that in one shot. Even if it didn't, generating everything at once leads to worse quality. Section-by-section is better in every way.
-
-### The Section-by-Section Workflow
-
-**Phase 1: Build each section**
-
-1. **Create the base file** with the JSON wrapper (`type`, `version`, `appState`, `files`) and the first section of elements.
-2. **Add one section per edit.** Each section gets its own dedicated pass — take your time with it. Think carefully about the layout, spacing, and how this section connects to what's already there.
-3. **Use descriptive string IDs** (e.g., `"trigger_rect"`, `"arrow_fan_left"`) so cross-section references are readable.
-4. **Namespace seeds by section** (e.g., section 1 uses 100xxx, section 2 uses 200xxx) to avoid collisions.
-5. **Update cross-section bindings** as you go. When a new section's element needs to bind to an element from a previous section (e.g., an arrow connecting sections), edit the earlier element's `boundElements` array at the same time.
-
-**Phase 2: Review the whole**
-
-After all sections are in place, read through the complete JSON and check:
-- Are cross-section arrows bound correctly on both ends?
-- Is the overall spacing balanced, or are some sections cramped while others have too much whitespace?
-- Do IDs and bindings all reference elements that actually exist?
-
-Fix any alignment or binding issues before rendering.
-
-**Phase 3: Render & validate**
-
-Now run the render-view-fix loop from the Render & Validate section. This is where you'll catch visual issues that aren't obvious from JSON — overlaps, clipping, imbalanced composition.
-
-### Section Boundaries
-
-Plan your sections around natural visual groupings from the diagram plan. A typical large diagram might split into:
-
-- **Section 1**: Entry point / trigger
-- **Section 2**: First decision or routing
-- **Section 3**: Main content (hero section — may be the largest single section)
-- **Section 4-N**: Remaining phases, outputs, etc.
-
-Each section should be independently understandable: its elements, internal arrows, and any cross-references to adjacent sections.
-
-### What NOT to Do
-
-- **Don't generate the entire diagram in one response.** You will hit the output token limit and produce truncated, broken JSON. Even if the diagram is small enough to fit, splitting into sections produces better results.
-- **Don't use a coding agent** to generate the JSON. The agent won't have sufficient context about the skill's rules, and the coordination overhead negates any benefit.
-- **Don't write a Python generator script.** The templating and coordinate math seem helpful but introduce a layer of indirection that makes debugging harder. Hand-crafted JSON with descriptive IDs is more maintainable.
-
----
-
-## Visual Pattern Library
-
-### Fan-Out (One-to-Many)
-Central element with arrows radiating to multiple targets. Use for: sources, PRDs, root causes, central hubs.
-```
-        ○
-       ↗
-  □ → ○
-       ↘
-        ○
-```
-
-### Convergence (Many-to-One)
-Multiple inputs merging through arrows to single output. Use for: aggregation, funnels, synthesis.
-```
-  ○ ↘
-  ○ → □
-  ○ ↗
-```
-
-### Tree (Hierarchy)
-Parent-child branching with connecting lines and free-floating text (no boxes needed). Use for: file systems, org charts, taxonomies.
-```
-  label
-  ├── label
-  │   ├── label
-  │   └── label
-  └── label
-```
-Use `line` elements for the trunk and branches, free-floating text for labels.
-
-### Spiral/Cycle (Continuous Loop)
-Elements in sequence with arrow returning to start. Use for: feedback loops, iterative processes, evolution.
-```
-  □ → □
-  ↑     ↓
-  □ ← □
-```
-
-### Cloud (Abstract State)
-Overlapping ellipses with varied sizes. Use for: context, memory, conversations, mental states.
-
-### Assembly Line (Transformation)
-Input → Process Box → Output with clear before/after. Use for: transformations, processing, conversion.
-```
-  ○○○ → [PROCESS] → □□□
-  chaos              order
-```
-
-### Side-by-Side (Comparison)
-Two parallel structures with visual contrast. Use for: before/after, options, trade-offs.
-
-### Gap/Break (Separation)
-Visual whitespace or barrier between sections. Use for: phase changes, context resets, boundaries.
-
-### Lines as Structure
-Use lines (type: `line`, not arrows) as primary structural elements instead of boxes:
-- **Timelines**: Vertical or horizontal line with small dots (10-20px ellipses) at intervals, free-floating labels beside each dot
-- **Tree structures**: Vertical trunk line + horizontal branch lines, with free-floating text labels (no boxes needed)
-- **Dividers**: Thin dashed lines to separate sections
-- **Flow spines**: A central line that elements relate to, rather than connecting boxes
-
-```
-Timeline:           Tree:
-  ●─── Label 1        │
-  │                   ├── item
-  ●─── Label 2        │   ├── sub
-  │                   │   └── sub
-  ●─── Label 3        └── item
-```
-
-Lines + free-floating text often creates a cleaner result than boxes + contained text.
-
----
-
-## Shape Meaning
-
-Choose shape based on what it represents—or use no shape at all:
-
-| Concept Type | Shape | Why |
-|--------------|-------|-----|
-| Labels, descriptions, details | **none** (free-floating text) | Typography creates hierarchy |
-| Section titles, annotations | **none** (free-floating text) | Font size/weight is enough |
-| Markers on a timeline | small `ellipse` (10-20px) | Visual anchor, not container |
-| Start, trigger, input | `ellipse` | Soft, origin-like |
-| End, output, result | `ellipse` | Completion, destination |
-| Decision, condition | `diamond` | Classic decision symbol |
-| Process, action, step | `rectangle` | Contained action |
-| Abstract state, context | overlapping `ellipse` | Fuzzy, cloud-like |
-| Hierarchy node | lines + text (no boxes) | Structure through lines |
-
-**Rule**: Default to no container. Add shapes only when they carry meaning. Aim for <30% of text elements to be inside containers.
-
----
-
-## Color as Meaning
-
-Colors encode information, not decoration. Every color choice should come from `references/color-palette.md` — the semantic shape colors, text hierarchy colors, and evidence artifact colors are all defined there.
-
-**Key principles:**
-- Each semantic purpose (start, end, decision, AI, error, etc.) has a specific fill/stroke pair
-- Free-floating text uses color for hierarchy (titles, subtitles, details — each at a different level)
-- Evidence artifacts (code snippets, JSON examples) use their own dark background + colored text scheme
-- Always pair a darker stroke with a lighter fill for contrast
-
-**Do not invent new colors.** If a concept doesn't fit an existing semantic category, use Primary/Neutral or Secondary.
-
----
-
-## Modern Aesthetics
-
-For clean, professional diagrams:
-
-### Roughness
-- `roughness: 0` — Clean, crisp edges. Use for modern/technical diagrams.
-- `roughness: 1` — Hand-drawn, organic feel. Use for brainstorming/informal diagrams.
-
-**Default to 0** for most professional use cases.
-
-### Stroke Width
-- `strokeWidth: 1` — Thin, elegant. Good for lines, dividers, subtle connections.
-- `strokeWidth: 2` — Standard. Good for shapes and primary arrows.
-- `strokeWidth: 3` — Bold. Use sparingly for emphasis (main flow line, key connections).
-
-### Opacity
-**Always use `opacity: 100` for all elements.** Use color, size, and stroke width to create hierarchy instead of transparency.
-
-### Small Markers Instead of Shapes
-Instead of full shapes, use small dots (10-20px ellipses) as:
-- Timeline markers
-- Bullet points
-- Connection nodes
-- Visual anchors for free-floating text
-
----
-
-## Layout Principles
-
-### Hierarchy Through Scale
-- **Hero**: 300×150 - visual anchor, most important
-- **Primary**: 180×90
-- **Secondary**: 120×60
-- **Small**: 60×40
-
-### Whitespace = Importance
-The most important element has the most empty space around it (200px+).
-
-### Flow Direction
-Guide the eye: typically left→right or top→bottom for sequences, radial for hub-and-spoke.
-
-### Connections Required
-Position alone doesn't show relationships. If A relates to B, there must be an arrow.
-
----
-
-## Text Rules
-
-**CRITICAL**: The JSON `text` property contains ONLY readable words.
-
-```json
-{
-  "id": "myElement1",
-  "text": "Start",
-  "originalText": "Start"
-}
-```
-
-Settings: `fontSize: 16`, `fontFamily: 3`, `textAlign: "center"`, `verticalAlign: "middle"`
-
----
-
-## JSON Structure
-
-```json
-{
-  "type": "excalidraw",
-  "version": 2,
-  "source": "https://excalidraw.com",
-  "elements": [...],
-  "appState": {
-    "viewBackgroundColor": "#ffffff",
-    "gridSize": 20
-  },
-  "files": {}
-}
-```
-
-## Element Templates
-
-See `references/element-templates.md` for copy-paste JSON templates for each element type (text, line, dot, rectangle, arrow). Pull colors from `references/color-palette.md` based on each element's semantic purpose.
-
----
-
-## Render & Validate (MANDATORY)
-
-You cannot judge a diagram from JSON alone. After generating or editing the Excalidraw JSON, you MUST render it to PNG, view the image, and fix what you see — in a loop until it's right. This is a core part of the workflow, not a final check.
-
-### How to Render
+JSON 写完绝不等于画完。必须运行渲染与自动几何质检脚本，并用 `Read` 工具亲眼查看导出的 PNG，循环修到**质检脚本零报错且视觉排版均衡**为止：
 
 ```bash
-cd .claude/skills/excalidraw-diagram/references && uv run python render_excalidraw.py <path-to-file.excalidraw>
+# 渲染高清 2x PNG 并执行对应题材的 DOM 几何与可读性质检
+python3 ~/.agents/skills/excalidraw-diagram/references/render_excalidraw.py <path/to/diagram.excalidraw> --preset <preset>
+
+# 博客配图额外加 --mobile-preview（同步生成 700px 桌面栏与 343px 手机栏实测预览图，可选 --svg 导出纯净 SVG）
+python3 ~/.agents/skills/excalidraw-diagram/references/render_excalidraw.py <path/to/diagram.excalidraw> --preset blog --mobile-preview
 ```
 
-This outputs a PNG next to the `.excalidraw` file. Then use the **Read tool** on the PNG to actually view it.
+> 运行环境自动托管在本机 `~/.cache/excalidraw-diagram/`（首次运行缺少虚拟环境或离线包时脚本自动初始化，不在 `~/.agents/skills/` 内产生平台相关的 `.venv` 目录）。
 
-### The Loop
+### 自动质检拦截的 7 类缺陷（脚本返回非零码时必须修完重跑）
 
-After generating the initial JSON, run this cycle:
+1. `TEXT_OVERFLOW`：文字渲染后的真实像素包围盒超出了所属容器或深色证据卡的内边距（修法：加宽卡片或精简代码行）。
+2. `TEXT_OVERLAP`：两个文字元素的真实渲染包围盒发生重叠（修法：拉开 `x`/`y` 间距）。
+3. `LINE_CROSSES_TEXT`：箭头折线或分隔虚线穿过了文字阅读区（修法：把标签移到线段上方/下方留白处，或在跨界通道处断开垂直分隔虚线）。
+4. `ASPECT_RATIO`：画布高宽比超出当前 `--preset` 上限（如博客图高超过宽的 `0.75` 倍；修法：改为横向双列或拆成总览 + 局部两张图）。
+5. `MOBILE_FONT_TOO_SMALL`：`blog` / `blog-analogy` 折算到 `700px` 文章显示栏后最小字号低于 `12 CSS px`（修法：画布宽 `1000px` 时字号调至 `≥ 18px`，或收窄画布总宽）。
+6. `ASCII_PUNCT_NEAR_CJK`：中文说明文字（非代码卡）紧挨英文半角 `, : ; ? ! ( )`（修法：换全角中文标点）。
+7. `PALETTE_DRIFT`：使用了当前预设色板之外的野生颜色（修法：严格从 `references/color-palette.md` 取值）。
 
-**1. Render & View** — Run the render script, then Read the PNG.
+### 交付与入库准则
 
-**2. Audit against your original vision** — Before looking for bugs, compare the rendered result to what you designed in Steps 1-4. Ask:
-- Does the visual structure match the conceptual structure you planned?
-- Does each section use the pattern you intended (fan-out, convergence, timeline, etc.)?
-- Does the eye flow through the diagram in the order you designed?
-- Is the visual hierarchy correct — hero elements dominant, supporting elements smaller?
-- For technical diagrams: are the evidence artifacts (code snippets, data examples) readable and properly placed?
-
-**3. Check for visual defects:**
-- Text clipped by or overflowing its container
-- Text or shapes overlapping other elements
-- Arrows crossing through elements instead of routing around them
-- Arrows landing on the wrong element or pointing into empty space
-- Labels floating ambiguously (not clearly anchored to what they describe)
-- Uneven spacing between elements that should be evenly spaced
-- Sections with too much whitespace next to sections that are too cramped
-- Text too small to read at the rendered size
-- Overall composition feels lopsided or unbalanced
-
-**4. Fix** — Edit the JSON to address everything you found. Common fixes:
-- Widen containers when text is clipped
-- Adjust `x`/`y` coordinates to fix spacing and alignment
-- Add intermediate waypoints to arrow `points` arrays to route around elements
-- Reposition labels closer to the element they describe
-- Resize elements to rebalance visual weight across sections
-
-**5. Re-render & re-view** — Run the render script again and Read the new PNG.
-
-**6. Repeat** — Keep cycling until the diagram passes both the vision check (Step 2) and the defect check (Step 3). Typically takes 2-4 iterations. Don't stop after one pass just because there are no critical bugs — if the composition could be better, improve it.
-
-### When to Stop
-
-The loop is done when:
-- The rendered diagram matches the conceptual design from your planning steps
-- No text is clipped, overlapping, or unreadable
-- Arrows route cleanly and connect to the right elements
-- Spacing is consistent and the composition is balanced
-- You'd be comfortable showing it to someone without caveats
-
-### First-Time Setup
-If the render script hasn't been set up yet:
-```bash
-cd .claude/skills/excalidraw-diagram/references
-uv sync
-uv run playwright install chromium
-```
-
----
-
-## Quality Checklist
-
-### Depth & Evidence (Check First for Technical Diagrams)
-1. **Research done**: Did you look up actual specs, formats, event names?
-2. **Evidence artifacts**: Are there code snippets, JSON examples, or real data?
-3. **Multi-zoom**: Does it have summary flow + section boundaries + detail?
-4. **Concrete over abstract**: Real content shown, not just labeled boxes?
-5. **Educational value**: Could someone learn something concrete from this?
-
-### Conceptual
-6. **Isomorphism**: Does each visual structure mirror its concept's behavior?
-7. **Argument**: Does the diagram SHOW something text alone couldn't?
-8. **Variety**: Does each major concept use a different visual pattern?
-9. **No uniform containers**: Avoided card grids and equal boxes?
-
-### Container Discipline
-10. **Minimal containers**: Could any boxed element work as free-floating text instead?
-11. **Lines as structure**: Are tree/timeline patterns using lines + text rather than boxes?
-12. **Typography hierarchy**: Are font size and color creating visual hierarchy (reducing need for boxes)?
-
-### Structural
-13. **Connections**: Every relationship has an arrow or line
-14. **Flow**: Clear visual path for the eye to follow
-15. **Hierarchy**: Important elements are larger/more isolated
-
-### Technical
-16. **Text clean**: `text` contains only readable words
-17. **Font**: `fontFamily: 3`
-18. **Roughness**: `roughness: 0` for clean/modern (unless hand-drawn style requested)
-19. **Opacity**: `opacity: 100` for all elements (no transparency)
-20. **Container ratio**: <30% of text elements should be inside containers
-
-### Visual Validation (Render Required)
-21. **Rendered to PNG**: Diagram has been rendered and visually inspected
-22. **No text overflow**: All text fits within its container
-23. **No overlapping elements**: Shapes and text don't overlap unintentionally
-24. **Even spacing**: Similar elements have consistent spacing
-25. **Arrows land correctly**: Arrows connect to intended elements without crossing others
-26. **Readable at export size**: Text is legible in the rendered PNG
-27. **Balanced composition**: No large empty voids or overcrowded regions
+1. **源文件与导出图并存**：代码仓与文档仓同时提交 `<name>.excalidraw` 与 `<name>.png`（或 `<name>.svg`），并在仓库文档检查脚本中校验 `.excalidraw` JSON 合法且对应导出图非空，方便后续随代码演进直接局部修改重渲。
+2. **至少 2 轮视觉审视**：即便第一遍自动几何质检 `PASS`，也必须用 `Read` 工具打开 PNG（博客图同时看 `.700w.png` 与 `.343w.png`）检查视觉重心、留白呼吸感与箭头落点，清理完临时预览文件后再交付。
