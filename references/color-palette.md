@@ -1,67 +1,80 @@
-# Color Palette & Brand Style
+# 色板预设（Color Palette Profiles）
 
-**This is the single source of truth for all colors and brand-specific styles.** To customize diagrams for your own brand, edit this file — everything else in the skill is universal.
+所有配图的填充色、描边色、文字层级色和深色证据卡颜色均从本文件按 `--preset` 绑定的色板取值，**禁止在图里临时发明色板之外的颜色**（`render_excalidraw.py` 的 `PALETTE_DRIFT` 检查会自动核对）。
 
----
-
-## Shape Colors (Semantic)
-
-Colors encode meaning, not decoration. Each semantic purpose has a fill/stroke pair.
-
-| Semantic Purpose | Fill | Stroke |
-|------------------|------|--------|
-| Primary/Neutral | `#3b82f6` | `#1e3a5f` |
-| Secondary | `#60a5fa` | `#1e3a5f` |
-| Tertiary | `#93c5fd` | `#1e3a5f` |
-| Start/Trigger | `#fed7aa` | `#c2410c` |
-| End/Success | `#a7f3d0` | `#047857` |
-| Warning/Reset | `#fee2e2` | `#dc2626` |
-| Decision | `#fef3c7` | `#b45309` |
-| AI/LLM | `#ddd6fe` | `#6d28d9` |
-| Inactive/Disabled | `#dbeafe` | `#1e40af` (use dashed stroke) |
-| Error | `#fecaca` | `#b91c1c` |
-
-**Rule**: Always pair a darker stroke with a lighter fill for contrast.
+通用铁律：**浅色填充永远配同色系深色描边；同一张图里的 `opacity` 固定为 `100`。**
 
 ---
 
-## Text Colors (Hierarchy)
+## 预设一：`editorial-mono-accent`（`--preset blog` 默认）
 
-Use color on free-floating text to create visual hierarchy without containers.
+与技术博客整站配图规范完全对齐：浅灰圆角底卡、干净白框、克制的蓝灰线条，**整张图只允许用唯一橙色 `#eb6c36` 标出一条核心主路径或一个焦点变更节点**。需要第二种强调色时，说明一张图塞了太多事，拆成两张图。
 
-| Level | Color | Use For |
-|-------|-------|---------|
-| Title | `#1e40af` | Section headings, major labels |
-| Subtitle | `#3b82f6` | Subheadings, secondary labels |
-| Body/Detail | `#64748b` | Descriptions, annotations, metadata |
-| On light fills | `#374151` | Text inside light-colored shapes |
-| On dark fills | `#ffffff` | Text inside dark-colored shapes |
+### 画布与容器颜色
 
----
+| 用途 | 填充 `backgroundColor` | 描边 `strokeColor` | 说明 |
+|---|---|---|---|
+| 外层画布底卡（渲染器自动包裹） | `#f5f5f5` | `#e1e1e3` | 浅灰圆角底卡，深色与浅色页面主题下均不刺眼 |
+| 普通步骤 / 组件 / 菱形框 | `#ffffff` | `#4f5d75` | 默认白底蓝灰边（`strokeWidth: 2`） |
+| 核心主路径节点（唯一强调） | `#f3e9e5` | `#eb6c36` | 全图主路径或核心突破点（`strokeWidth: 2` 或 `3`） |
+| 起止端点（胶囊 / 椭圆） | `#e4e5e8` | `#4f5d75` | 流程起点或终点 |
+| 分区外框 / 未实现虚线节点 | `transparent` 或 `#ffffff` | `#7a8399` | 配合 `strokeStyle: "dashed"` |
+| 代码 / JSON / 报错证据卡 | `#e4e5e8` 或 `#ffffff` | `#4f5d75` | 博客内嵌代码/报错证据块（`fontFamily: 3`，与整站 `style.json` 色板 100% 兼容） |
 
-## Evidence Artifact Colors
+### 文字与线条颜色
 
-Used for code snippets, data examples, and other concrete evidence inside technical diagrams.
-
-| Artifact | Background | Text Color |
-|----------|-----------|------------|
-| Code snippet | `#1e293b` | Syntax-colored (language-appropriate) |
-| JSON/data example | `#1e293b` | `#22c55e` (green) |
-
----
-
-## Default Stroke & Line Colors
-
-| Element | Color |
-|---------|-------|
-| Arrows | Use the stroke color of the source element's semantic purpose |
-| Structural lines (dividers, trees, timelines) | Primary stroke (`#1e3a5f`) or Slate (`#64748b`) |
-| Marker dots (fill + stroke) | Primary fill (`#3b82f6`) |
+| 层级 | `strokeColor` | 适用元素 |
+|---|---|---|
+| 主标题 / 框内主文字 / 博客证据卡代码 | `#2d3142` | 分区标题、白框/浅橙框内文字（`fontFamily: 2`），以及 `#e4e5e8` 证据卡内的等宽代码（`fontFamily: 3`） |
+| 次要说明 / 连线标签 / 图注 | `#7a8399` | 补充注解、普通箭头动作词、分隔线标签 |
+| 主路径强调文字与主路径箭头 | `#eb6c36` | 唯一主路径箭头及紧邻它的核心动作标签 |
+| 普通箭头与结构线（树 / 时间轴） | `#4f5d75` | 常规连接箭头、树干、汇聚母线 |
+| 图例或脚注分隔横线 | `#e1e1e3` | 底部横线 |
 
 ---
 
-## Background
+## 预设二：`analogy-illustration`（`--preset blog-analogy` 默认）
 
-| Property | Value |
-|----------|-------|
-| Canvas background | `#ffffff` |
+专用于抽象概念的生活类比卡片图（配合 `roughness: 1` 微手绘质感），用三种柔和拟物卡片色区分日常物件角色：
+
+| 用途 | 填充 `backgroundColor` | 描边 `strokeColor` | 说明 |
+|---|---|---|---|
+| 外层画布底卡（渲染器自动包裹） | `#f4f4f5` | `#e1e1e3` | 类比插图浅底 |
+| 类比卡片 A（如凭证 / 主体） | `#cfe3ff` | `#2b2d3a` | 柔和浅蓝卡 |
+| 类比卡片 B（如许可 / 通行） | `#d5f0e3` | `#2b2d3a` | 柔和薄荷绿卡 |
+| 类比焦点卡 / 关键印章 | `#f3e9e5` 或 `#ffffff` | `#ef8a3c` | 暖橙重点标识（或实心小徽标 `#ef8a3c`） |
+| 普通底卡 / 占位块 | `#ffffff` 或 `#d9dbe6` | `#2b2d3a` | 卡片内嵌证照框或纯白技术对照卡 |
+| 主文字与主连线 | `transparent` | `#2b2d3a` | 卡片主标题、对应箭头 |
+| 辅助注解与类比边界脚注 | `transparent` | `#5b5f73` | 映射说明与图底“类比停在哪里”脚注 |
+| 卡片内装饰横线 / 分隔线 | `transparent` | `#b8bccb` | 拟物卡片内部示意线 |
+
+---
+
+## 预设三：`architecture-semantic`（`--preset readme | arch | topology | sketch | social-card` 默认）
+
+适用于多子系统架构全景图、README 首页图、网络部署拓扑与客户需求泳道图，用语义色直接编码模块职责：
+
+### 形状语义色
+
+| 语义角色 | 填充 `backgroundColor` | 描边 `strokeColor` | 框内文字色 |
+|---|---|---|---|
+| 核心枢纽 / 主协调器（Hero Primary） | `#3b82f6` | `#1e3a5f` | `#ffffff` |
+| 次级核心模块（Secondary） | `#60a5fa` | `#1e3a5f` | `#ffffff` |
+| 常规基础设施 / 存储（Tertiary） | `#93c5fd` | `#1e3a5f` | `#1e3a5f` |
+| 轻量容器 / 外部区域底色 | `#dbeafe` | `#1e40af` | `#1e3a5f` |
+| 起点 / 用户输入 / 外部触发（Start） | `#fed7aa` | `#c2410c` | `#374151` |
+| 路由判断 / 推测确认点（Decision） | `#fef3c7` | `#b45309` | `#374151` |
+| 智能体 / 对等专家 / 模型推理（AI） | `#ddd6fe` | `#6d28d9` | `#374151` |
+| 验收汇总 / 成功终态（End / Success） | `#a7f3d0` | `#047857` | `#374151` |
+| 驳回重排 / 故障接管 / 告警（Warning） | `#fee2e2` | `#dc2626` | `#374151` |
+| 致命错误 / 阻断红线（Error） | `#fecaca` | `#b91c1c` | `#374151` |
+| 深色代码 / 协议 / 日志证据卡 | `#1e293b` | `#1e3a5f` | 标题 `#ffffff` · 代码 `#22c55e` |
+
+### 悬浮文字与结构线条色
+
+| 层级 | `strokeColor` | 用途 |
+|---|---|---|
+| 总标题 / 分区大标题 | `#1e40af` | `20～26px` 区域标题（`fontFamily: 2`） |
+| 小节副标题 / 脊柱步骤名 | `#3b82f6` | `14～16px` 脉络节点标签、树标题 |
+| 说明正文 / 列表详情 / 分隔虚线 | `#64748b` | `12～14px` 补充说明、分区 `dashed` 分隔线 |
+| 主干结构线与默认箭头 | `#1e3a5f` | 时间轴脊柱、目录树干（语义分支箭头跟随源节点的 `strokeColor`） |
